@@ -2,8 +2,8 @@
 
 El D-RTS (*Distributed Real-Time Fraud Detection System*) es un motor de
 autorización de pagos que decide aprobar o rechazar cada transacción bajo un
-**deadline duro de 200ms de extremo a extremo**: una respuesta correcta que
-llega tarde cuenta como falla.
+**deadline estricto de 200ms de extremo a extremo**: una respuesta correcta
+que llega tarde cuenta como falla (*firm real-time*).
 
 Este directorio registra las decisiones de diseño: qué se decidió, por qué,
 qué alternativas se descartaron y cómo condiciona el desarrollo. Cómo se
@@ -16,6 +16,10 @@ escriben: [ADR-0001](0001-registrar-decisiones-con-adrs.md) y la
                                               [Redis] <-------------------------+
                                      (estado de detección, estadísticas, registros)
 ```
+
+La columna *Etapa* indica en qué etapa del desarrollo se tomó cada decisión:
+de 0 a 7 el núcleo (admisión, Redis, scoring, Settlement, generador de carga,
+observabilidad), 7.5 los contenedores, 7.6 la nube y 8 Kafka.
 
 | ADR | Decisión | Estado | Etapa |
 |---|---|---|---|

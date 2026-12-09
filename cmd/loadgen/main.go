@@ -516,7 +516,7 @@ func reportar(todos []resultado, titulo string, generacion, deadline time.Durati
 }
 
 // reportarFranjas resume la corrida hora por hora del perfil. El resumen
-// global promedia el día entero y esconde el pico; en tiempo real duro lo que
+// global promedia el día entero y esconde el pico; en tiempo real lo que
 // importa es cómo le fue justamente en el pico.
 func reportarFranjas(todos []resultado, desde, hasta, compresion float64, deadline time.Duration) {
 	type franja struct {

@@ -1,5 +1,5 @@
 // Fraud-Engine: decide si una transacción se aprueba o rechaza bajo un
-// deadline duro de 200ms.
+// deadline estricto de 200ms (firm real-time: tarde = falla).
 //
 // El recorrido de cada transacción (EvaluateTransaction) es:
 //

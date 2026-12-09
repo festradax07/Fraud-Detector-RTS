@@ -11,9 +11,11 @@ profundizar.
 ## 1. El problema en una frase
 
 Un motor de autorización de pagos que decide **aprobar o rechazar** cada
-transacción bajo un **deadline duro de 200ms de punta a punta**. A
+transacción bajo un **deadline estricto de 200ms de punta a punta**. A
 diferencia de un sistema *best-effort*, acá **una respuesta correcta que
-llega tarde cuenta como falla**, no como una respuesta lenta.
+llega tarde cuenta como falla**, no como una respuesta lenta: es un
+sistema *firm real-time* (el resultado tardío no tiene valor, pero
+tampoco es catastrófico).
 
 El modelo teórico que implementa todo el código: cada transacción es
 
@@ -344,8 +346,9 @@ Peor caso completo: 20 + 80 + 15 = **115ms**, dentro de los 200ms (lo
 verifica un test, `TestCoherenciaDelDiseno`).
 
 > **Son puntos de partida de diseño, no mediciones.** Se recalibran
-> midiendo en cada entorno (Etapa 10 del roadmap,
-> [ADR-0018](docs/adr/0018-evaluar-en-distintos-entornos.md)).
+> midiendo en cada entorno
+> ([ADR-0018](docs/adr/0018-evaluar-en-distintos-entornos.md)); esa
+> recalibración quedó como trabajo futuro.
 
 ---
 
@@ -541,29 +544,38 @@ del contrato de tiempo real, definidas en
 
 - Se miden **en el borde** (el loadgen; en AWS también el balanceador), con
   el CSV de cada transacción como fuente, no con los buckets de Prometheus.
-- Valen **dentro de una envolvente de carga** (inicial: 400 RPS en la
-  notebook de desarrollo). El SLO es el mismo en todos los entornos; lo que
-  se compara es **hasta qué carga se cumple** (la capacidad bajo SLO).
-- La garantía de cada transacción es dura (tarde = falla), pero la del
-  sistema es **estadística**: en la nube no se puede probar un WCET, solo
-  medir el DMR contra un objetivo (*firm real-time*).
+- Valen **dentro de una envolvente de carga**. El SLO es el mismo en todos
+  los entornos; lo que se compara es **hasta qué carga se cumple** (la
+  capacidad bajo SLO).
+- Una decisión tardía cuenta como falla (*firm real-time*), pero la
+  garantía del sistema es **estadística**: en una notebook o en la nube no
+  se puede probar un WCET, solo medir el DMR contra un objetivo.
 - Un SLA ilustrativo, más laxo (98%), muestra la diferencia entre lo que se
   apunta y lo que se promete.
 
-## 10. Lo que medimos (hasta ahora)
+## 10. Lo que medimos
 
-Docker Compose en la notebook de desarrollo (i7-12650H, 16 hilos, con el
-cargador conectado y el perfil de energía en `performance`). **Son valores
-de esta máquina:** en otro entorno cambian, y compararlos es justamente el
-objetivo de la evaluación.
+**La campaña (2026-11-02):** la misma imagen, la misma carga y las mismas
+semillas en Docker Compose sobre la notebook (i7-12650H, 16 hilos, con el
+cargador conectado) y en AWS Fase 2 (cinco EC2, dos motores c7i.large
+detrás de un ALB), tres corridas de 60s por escalón:
+
+| | Notebook (Compose) | AWS Fase 2 |
+|---|---|---|
+| Capacidad bajo SLO (≥ 99% a tiempo) | 400 RPS (mediana de 3 corridas) | ~70 RPS |
+| P50 / P99 a 50 RPS | 18,7 / 34,3 ms | 25,3 / 42,2 ms |
+| CPU por transacción en el motor | ~17 ms | ~21 ms |
+| Pasado el quiebre | no colapsa hasta 500 RPS | colapsa: 4,9% a tiempo a 200 RPS, 0 rechazos tempranos |
+| Un día hábil (pico 150 RPS) | 99,91% a tiempo | 94,1% |
+
+El resumen está en el [README](README.md#la-campaña-notebook-frente-a-aws).
+
+**Antes de la campaña**, durante el desarrollo, en la notebook y con
+configuraciones que fueron cambiando:
 
 | Qué | Valor |
 |---|---|
-| Latencia del cliente con carga nominal (50 RPS) | P50 ~20ms, 100% a tiempo |
 | Costo de red entre motor y Settlement (C<sub>net</sub>) | P50 ~0,3ms (contra 15ms reservados) |
-| CPU por transacción en el motor | ~21ms (casi todo, el scoring simulado) |
-| Quiebre (donde el % a tiempo baja de 99%) | ~500 RPS; se recupera al bajar de ~470 |
-| Un día de carga (pico 800 RPS, ×60), antes del ADR-0027 | 85% a tiempo en el día; ~65% en el pico de las 19h |
 | Ventana del mediodía (11 a 14h, pico 800), antes y después del ADR-0027 | ~75% → ~97% a tiempo; INCONSISTENTE 20 → 0 |
 
 ---
@@ -574,8 +586,9 @@ objetivo de la evaluación.
   goroutine y todas comparten el CPU. Pasado el quiebre, **todas** se
   vuelven lentas y vencen juntas, en vez de rechazar rápido las que sobran.
   La admisión casi no actúa, porque la mayoría llega con ~200ms y el tiempo
-  se pierde *adentro*. Se ataca en la Etapa 10 (control por concurrencia o
-  pool de workers, y recalibración).
+  se pierde *adentro*. Es el hallazgo principal de la campaña; la
+  corrección propuesta, no implementada, es limitar la concurrencia del
+  motor a sus núcleos y evaluar la admisión al salir de esa cola.
 - **Tormenta de reintentos.** Bajo saturación, los reintentos de las
   ambiguas suman carga. El ADR-0027 la atenuó mucho (los reintentos ya no
   pagan el scoring); falta backoff en el cliente.
@@ -604,7 +617,7 @@ Las decisiones completas están en los ADRs enlazados.
 | **Kafka** | el camino frío | log durable con *replay* y consumidores independientes, sin tocar el camino caliente |
 | **Prometheus + Grafana** | observabilidad | resolución de 1s, histogramas, lo mismo en todos los entornos |
 | **Docker (distroless) + Compose** | empaquetar y correr | el mismo artefacto en todos lados; Compose arma el sistema completo en una máquina |
-| **ECS, ALB, Terraform** (AWS, propuesta) | la nube | ver [la arquitectura en AWS](README.md#en-la-nube-aws-propuesta) |
+| **ALB, Terraform** (y ECS en el diseño) | la nube | ver [la arquitectura en AWS](README.md#en-la-nube-aws) |
 
 ### Go
 
@@ -862,7 +875,7 @@ celular ──HTTP/JSON (internet)──► gateway ──gRPC, deadline 200ms�
   el motor a 1 núcleo y se lo satura con carga de fondo (el loadgen); al
   darle 4 núcleos en vivo (`make demo-cpu`), las compras vuelven a ser
   rápidas. Es **escalado vertical** (más CPU a la misma máquina); el
-  horizontal (sumar máquinas) es el auto scaling de la arquitectura en AWS.
+  horizontal (sumar réplicas) es el que prevé la arquitectura en AWS.
 - **Protección del endpoint público:** un token en el QR y límites por
   celular (2 compras por segundo) y por IP (40, porque toda un aula sale
   por la misma IP).
@@ -1095,7 +1108,7 @@ func (s *fraudEngineServer) faseOpcional(ctx context.Context, req *pb.Transactio
 	var latencia time.Duration
 	if req.EmissionTimestampNs > 0 {
 		latencia = inicio.Sub(time.Unix(0, req.EmissionTimestampNs))
-		// Tiempo real duro: una respuesta correcta que llega tarde es una
+		// Tiempo real (firm): una respuesta correcta que llega tarde es una
 		// falla. Si ya se pasó el deadline global, NO se compromete nada.
 		if latencia > presupuesto.DeadlineGlobal {
 			estado = pb.TxStatus_STATUS_ABORTED_TIMEOUT
@@ -1106,8 +1119,8 @@ func (s *fraudEngineServer) faseOpcional(ctx context.Context, req *pb.Transactio
 - Settlement es la **última barrera** antes de comprometer la plata: calcula
   cuánto pasó desde que el cliente emitió la transacción y, si ya son más de
   200ms, registra `ABORTED_TIMEOUT` en lugar de comprometer.
-- Comprometer algo tardío sería dar por buena una respuesta que, en tiempo
-  real duro, ya es una falla.
+- Comprometer algo tardío sería dar por buena una respuesta que, en este
+  modelo, ya es una falla.
 - Compara los relojes de dos procesos: vale en una sola máquina; entre hosts
   depende de que los relojes estén sincronizados.
 
@@ -1230,7 +1243,7 @@ func Clasificar(evaluadas []*pb.TransaccionEvaluada, liquidada *pb.TransaccionLi
 
 | Término | Qué es |
 |---|---|
-| **Deadline duro** | plazo que, si se pasa, la respuesta cuenta como falla |
+| **Deadline estricto** (*firm*) | plazo que, si se pasa, la respuesta cuenta como falla: no tiene valor, aunque tampoco es catastrófico |
 | **D<sub>rem</sub>** | tiempo que le queda a la transacción: deadline − ahora |
 | **WCET** | *Worst-Case Execution Time*: el peor tiempo de ejecución presupuestado |
 | **Slack** | cuánto sobraría si se corre la fase opcional en su peor caso |
