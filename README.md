@@ -1,12 +1,14 @@
-# D-RTS — Detección de fraude en tiempo real con deadline duro
+# D-RTS — Detección de fraude en tiempo real con deadline estricto
 
 **D-RTS** (*Distributed Real-Time Fraud Detection System*) es un motor de
 autorización de pagos que decide si aprueba o rechaza cada transacción bajo un
-**deadline duro de 200ms de extremo a extremo**. Está escrito en Go, sobre
+**deadline estricto de 200ms de extremo a extremo**: una decisión que llega
+tarde cuenta como una falla (*firm real-time*). Está escrito en Go, sobre
 gRPC y Redis, con un segundo servicio (Settlement), Kafka como columna de
 eventos (auditoría, alertas, estadísticas), un generador de carga propio y
-observabilidad con Prometheus y Grafana. Corre en binarios nativos y en
-Docker Compose, y está diseñado para medirse también en AWS.
+observabilidad con Prometheus y Grafana. Corre en binarios nativos, en
+Docker Compose y distribuido en AWS, y se midió en Compose y en AWS con la
+misma imagen y la misma carga.
 
 Es el proyecto de la materia *Sistemas en Tiempo Real*. Cada decisión de
 diseño está registrada como un ADR en [`docs/adr/`](docs/adr/README.md).
@@ -16,7 +18,8 @@ diseño está registrada como un ADR en [`docs/adr/`](docs/adr/README.md).
 | entender el sistema paso a paso y dónde se evalúa el tiempo real | [FLUJO-DEL-SISTEMA.md](FLUJO-DEL-SISTEMA.md) |
 | saber cómo se evalúa (métricas oficiales, SLI, SLO) | [ADR-0028](docs/adr/0028-metricas-de-evaluacion-sli-slo-sla.md) |
 | leer el dashboard y diagnosticar con él | [observabilidad/GUIA-DASHBOARD.md](observabilidad/GUIA-DASHBOARD.md) |
-| ver la arquitectura en la nube | [En la nube: AWS](#en-la-nube-aws-propuesta) |
+| ver la arquitectura en la nube | [En la nube: AWS](#en-la-nube-aws) |
+| ver los resultados de la medición | [Lo que mostraron las mediciones](#lo-que-mostraron-las-mediciones) |
 
 ---
 
@@ -31,7 +34,7 @@ diseño está registrada como un ADR en [`docs/adr/`](docs/adr/README.md).
 - [Decisiones de diseño (ADRs)](#decisiones-de-diseño-adrs)
 - [Cómo se evalúa](#cómo-se-evalúa)
 - [Lo que mostraron las mediciones](#lo-que-mostraron-las-mediciones)
-- [En la nube: AWS (propuesta)](#en-la-nube-aws-propuesta)
+- [En la nube: AWS](#en-la-nube-aws)
 - [Cómo correrlo](#cómo-correrlo)
 - [Configuración](#configuración)
 - [Observabilidad](#observabilidad)
@@ -44,7 +47,7 @@ diseño está registrada como un ADR en [`docs/adr/`](docs/adr/README.md).
 ## ¿Por qué este proyecto?
 
 En un sistema *best-effort* una respuesta lenta es solo una respuesta lenta.
-En un sistema de **tiempo real duro**, una respuesta correcta que llega tarde
+En un sistema de **tiempo real**, una respuesta correcta que llega tarde
 **es una falla**. Autorizar un pago es un buen ejemplo: la red de tarjetas le
 da al emisor un plazo, y si el motor de fraude no decide a tiempo, la
 transacción se pierde o se decide sin él.
@@ -59,8 +62,9 @@ El proyecto explora tres preguntas:
    caído, un segundo servicio lento, timeouts cuyo resultado es desconocido,
    saturación de CPU.
 3. **¿Qué tan estables son la latencia y el cumplimiento del deadline según
-   dónde corre el sistema?** El mismo artefacto se mide en binarios nativos,
-   en Docker Compose y en la nube ([ADR-0018](docs/adr/0018-evaluar-en-distintos-entornos.md)).
+   dónde corre el sistema?** El mismo artefacto se midió en Docker Compose
+   sobre una notebook y distribuido en AWS
+   ([ADR-0018](docs/adr/0018-evaluar-en-distintos-entornos.md)).
 
 Todo corre sobre **infraestructura real**: no hay Redis falsos ni mocks
 ([ADR-0016](docs/adr/0016-tests-contra-infraestructura-real.md)).
@@ -311,11 +315,13 @@ solo si cambia un `.proto`.
 ├── perfiles/              curvas de carga del día para el loadgen (ADR-0026)
 ├── docs/adr/              decisiones de diseño (img/: el diagrama de AWS, generado por código)
 ├── FLUJO-DEL-SISTEMA.md   una transacción paso a paso y dónde se evalúa el tiempo real
-├── infra/                 Terraform para AWS (próximamente, Etapa 7.6)
+├── infra/                 Terraform para AWS: bootstrap, fase1 (una EC2) y fase2 (distribuido)
+├── scripts/               campaña de medición, métricas del servidor y análisis
 ├── Dockerfile             una imagen por servicio (--target)
 ├── docker-compose.yml     el sistema completo, por perfiles
 ├── Makefile               atajos
 ├── data/                  dataset (fuera de git; se descarga aparte)
+├── resultados/            CSV de cada corrida del generador (fuera de git)
 └── auditoria/             registro de auditoría, un JSONL por día (fuera de git)
 ```
 
@@ -352,6 +358,7 @@ solo si cambia un `.proto`.
 | **Correctitud ante fallas** | [0005](docs/adr/0005-fraude-no-es-error.md) un fraude no es un error · [0009](docs/adr/0009-fail-closed-y-fallo-rapido.md) fail-closed y fallo rápido · [0012](docs/adr/0012-settlement-segundo-servicio-sincronico.md) Settlement con timeout propio · [0013](docs/adr/0013-ambiguedad-del-timeout-e-idempotencia.md) ambigüedad del timeout e idempotencia · [0022](docs/adr/0022-conexion-caida-es-resultado-ambiguo.md) conexión caída = ambiguo · [0027](docs/adr/0027-reintento-responde-lo-registrado.md) un reintento responde lo registrado |
 | **Detección** | [0006](docs/adr/0006-que-se-registra-ante-un-rechazo.md) qué se registra ante un rechazo · [0007](docs/adr/0007-validacion-estricta-de-la-request.md) validación · [0008](docs/adr/0008-redis-un-viaje-atomico.md) Redis en un viaje atómico · [0010](docs/adr/0010-modelo-de-scoring.md) scoring |
 | **Cold path (Kafka)** | [0019](docs/adr/0019-kafka-como-columna-de-eventos.md) Kafka al costado · [0023](docs/adr/0023-redes-como-subredes-privadas.md) redes como subredes privadas · [0024](docs/adr/0024-eventos-en-protobuf-sin-bloquear.md) eventos en protobuf sin bloquear · [0025](docs/adr/0025-consumidores-y-auditoria.md) consumidores y auditoría |
+| **Nube** | [0030](docs/adr/0030-balanceo-en-la-infraestructura.md) balanceo en la infraestructura (ALB por request) |
 | **Medir y operar** | [0014](docs/adr/0014-load-generator-de-lazo-abierto.md) generador de lazo abierto · [0015](docs/adr/0015-observabilidad-prometheus-grafana.md) observabilidad · [0016](docs/adr/0016-tests-contra-infraestructura-real.md) tests reales · [0017](docs/adr/0017-configuracion-por-entorno-y-apagado-ordenado.md) configuración y apagado · [0018](docs/adr/0018-evaluar-en-distintos-entornos.md) evaluar por entornos · [0020](docs/adr/0020-imagenes-salud-y-compose.md) imágenes, salud y Compose · [0021](docs/adr/0021-logs-con-niveles.md) logs con niveles · [0026](docs/adr/0026-perfil-de-carga-diario.md) perfil de carga diario · [0028](docs/adr/0028-metricas-de-evaluacion-sli-slo-sla.md) métricas oficiales, SLI y SLO · [0029](docs/adr/0029-demo-interactiva-y-bloqueo-automatico.md) demo con QR y bloqueo automático |
 
 ## Cómo se evalúa
@@ -369,20 +376,52 @@ loadgen) y calculadas desde el CSV de cada transacción
 | Correctitud (la respuesta coincide con lo registrado) | 100% |
 | Sin ambiguas comprometidas | ≥ 99,9% |
 
-Los objetivos valen **dentro de una envolvente de carga** (inicial: 400 RPS
-en la notebook de desarrollo): el SLO es el mismo en todos los entornos, y
-lo que se compara es **hasta qué carga se cumple**. Cada transacción tiene
-un deadline duro (tarde = falla), pero la garantía del sistema es
-estadística: en la nube no se puede probar un peor caso, solo medirlo
-(*firm real-time*).
+Los objetivos valen **dentro de una envolvente de carga**: el SLO es el
+mismo en todos los entornos, y lo que se compara es **hasta qué carga se
+cumple** (la *capacidad bajo SLO*). Una decisión tardía no tiene valor
+(*firm real-time*), pero la garantía del sistema es estadística: en una
+notebook o en la nube no se puede probar un peor caso, solo medirlo.
 
 ## Lo que mostraron las mediciones
 
-Medido en la notebook de desarrollo (Intel i7-12650H, 16 hilos), en Docker
-Compose, con el cargador conectado y el perfil de energía en `performance`.
-Son datos de **ese** entorno: la comparación formal entre entornos es lo que
-sigue. A batería, el CPU baja a menos de la mitad de su frecuencia y la
-latencia se duplica, así que el estado de energía es parte de cada medición.
+### La campaña: notebook frente a AWS
+
+El 2026-11-02 se midió **el mismo artefacto** (imágenes `sha-caf2c7e`) en
+dos entornos, con la misma carga y las mismas semillas: Docker Compose en
+la notebook (Intel i7-12650H, 16 hilos, con el cargador conectado) y AWS
+Fase 2 (cinco EC2, dos motores en c7i.large detrás de un ALB). Escalera de
+50 a 500 RPS, 60s por escalón, tres corridas por punto (56 en total). Se
+reproduce con [`scripts/campana.sh`](scripts/campana.sh) y se analiza con
+[`scripts/metricas_campana.py`](scripts/metricas_campana.py) y
+[`scripts/analizar_campana.py`](scripts/analizar_campana.py).
+
+| | Notebook (Compose) | AWS Fase 2 |
+|---|---|---|
+| Capacidad bajo SLO (≥ 99% a tiempo) | **400 RPS** (mediana de 3 corridas) | **~70 RPS** |
+| P50 / P99 a 50 RPS | 18,7 / 34,3 ms | 25,3 / 42,2 ms |
+| CPU por transacción en el motor | ~17 ms | ~21 ms |
+| Pasado el quiebre | no colapsa en la escalera medida | **colapsa**: 4,9% a tiempo a 200 RPS, 0 rechazos tempranos |
+| Un día hábil (pico 150 RPS) | 99,91% a tiempo | 94,1% (77% entre las 18 y las 19h) |
+
+Lo que importa:
+
+- **El colapso de la nube lo explica el cómputo** (4 vCPU contra 16 hilos,
+  y cada vCPU rinde menos). Antes del colapso, el SLO se pierde porque se
+  excede la reserva de 15ms para Settlement y la red, calibrada en una sola
+  máquina: las primeras pérdidas son respuestas ambiguas.
+- **Pasado el quiebre, el sistema colapsa en lugar de degradarse.** Sin una
+  cola delante del handler, cada transacción pasa la admisión con casi
+  200ms y después todas compiten por la CPU (*processor sharing*: de ~2 a
+  más de 100 en vuelo) y vencen juntas. La admisión y el slack estiman el
+  cómputo propio de cada transacción, pero no la interferencia de las
+  demás ([ADR-0003](docs/adr/0003-control-de-admision-temprano.md)).
+- **La corrección propuesta**, no implementada: limitar la concurrencia del
+  motor a sus núcleos y evaluar la admisión al salir de esa cola.
+
+### Mediciones de desarrollo
+
+Antes de la campaña, en la notebook, con Docker Compose y configuraciones
+que fueron cambiando durante el desarrollo:
 
 | Qué | Resultado |
 |---|---|
@@ -390,27 +429,33 @@ latencia se duplica, así que el estado de energía es parte de cada medición.
 | Red entre motor y Settlement (`C_net`) | P50 0.34ms, P99 0.68ms, contra 15ms reservados |
 | Scoring con costo simulado | se presupuesta por **peor caso**: con 40M iteraciones, media 65ms pero P99 81ms (no entraba en 80ms) |
 | Redis caído | sin reintentos: `Unavailable` en **~1ms**; con los reintentos por defecto de go-redis, 200ms |
-| CPU por transacción en el motor | **~21ms** (casi todo, el scoring simulado): fija la capacidad |
-| Quiebre | **~500 RPS**: arriba, el % a tiempo cae; se recupera en menos de 5s al bajar de ~470 RPS |
-| Un día de carga (pico 800 RPS, 24 min) | 85% a tiempo en el día; en los picos de las 12h y las 19h, ~65–67% |
 | Ventana del mediodía, antes y después del [ADR-0027](docs/adr/0027-reintento-responde-lo-registrado.md) | **~75% → ~97%** a tiempo; ambiguas comprometidas 16% → ~1%; inconsistentes 20 → **0** |
 | Kafka arriba / caído / deshabilitado | el camino de decisión da **igual** en los tres; con Kafka caído los eventos esperan en el buffer y se entregan al volver |
 | Apagado con SIGTERM a mitad de carga | **0** transacciones en vuelo perdidas |
 
-Dos hallazgos importan más:
+Y un hallazgo de proceso: **la auditoría encontró un bug que ningún test
+había visto.** Bajo sobrecarga, un reintento podía responder "rechazada"
+sobre una transacción ya cobrada (dos intentos decidían distinto: uno
+degradado, otro con scoring). Se corrigió en el ADR-0027, y de paso los
+reintentos dejaron de pagar el scoring, lo que desarmó la tormenta de
+reintentos.
 
-- **El colapso por congestión.** Sin una cola delante del handler, toda
-  request pasa la admisión con ~200ms y después todas compiten por el CPU y
-  vencen juntas: pasado el quiebre, el sistema entrega **menos** que con
-  menos carga. La admisión solo protege si hay espera que consuma D<sub>rem</sub>
-  ([ADR-0003](docs/adr/0003-control-de-admision-temprano.md)).
-- **La auditoría encontró un bug que ningún test había visto:** bajo
-  sobrecarga, un reintento podía responder "rechazada" sobre una transacción
-  ya cobrada (dos intentos decidían distinto: uno degradado, otro con
-  scoring). Se corrigió en el ADR-0027, y de paso los reintentos dejaron de
-  pagar el scoring, lo que desarmó la tormenta de reintentos.
+## En la nube: AWS
 
-## En la nube: AWS (propuesta)
+Se implementó en dos fases, con Terraform, efímeras (se crean, se mide y se
+destruyen) y con las mismas imágenes y la misma observabilidad que en
+local:
+
+- **Fase 1:** todo el sistema en una sola EC2, más la demo con QR
+  ([`infra/entornos/fase1`](infra/entornos/fase1/README.md)).
+- **Fase 2, la que se midió:** cinco EC2 en una zona de disponibilidad, una
+  por función: el borde (generador de carga y gateway), dos motores
+  (c7i.large) detrás de un ALB interno que reparte por request
+  ([ADR-0030](docs/adr/0030-balanceo-en-la-infraestructura.md)), una de
+  datos (Redis y Settlement) y una fría (Kafka, consumidores y Prometheus,
+  en t3.large) ([`infra/entornos/fase2`](infra/entornos/fase2/README.md)).
+
+### El diseño completo (propuesta)
 
 ![Arquitectura propuesta en AWS](docs/adr/img/arquitectura-aws.png)
 
@@ -418,8 +463,9 @@ El mismo sistema, con **las mismas imágenes** y **la misma observabilidad**,
 pero distribuido: cada pieza en su host y hablando por la red real. Es la
 diferencia con la notebook que se quiere medir. Al mismo tiempo, está
 diseñado para costar poco: se crea con Terraform, se mide y se destruye.
-Estado: **diseño**. La implementación es la Etapa 7.6; las decisiones van al
-ADR-0030 y el diagrama se genera desde
+La Fase 2 implementa la parte central de este diseño; el escalado
+automático con ECS y las instancias spot quedan como trabajo futuro. El
+diagrama se genera desde
 [`docs/adr/img/arquitectura-aws.py`](docs/adr/img/arquitectura-aws.py).
 
 **Qué hace cada parte:**
@@ -620,11 +666,11 @@ respuesta, un puerto donde no escucha nadie.
 | Perfil de carga diario: Poisson no homogéneo, picos al mediodía y a las 19h | ✅ ([ADR-0026](docs/adr/0026-perfil-de-carga-diario.md)) |
 | Corrección: un reintento responde lo registrado (lo encontró la auditoría) | ✅ ([ADR-0027](docs/adr/0027-reintento-responde-lo-registrado.md)) |
 | Métricas oficiales y objetivos (SLI, SLO, SLA) | ✅ ([ADR-0028](docs/adr/0028-metricas-de-evaluacion-sli-slo-sla.md)) |
-| Experimento: Kafka en el camino de decisión (modo asíncrono) | planificado |
-| Nube (AWS): arquitectura y diagrama | ✅ diseño · ADR-0030 por escribir |
-| Nube (AWS): Terraform, CI/CD, medición (fase 1: una EC2 · fase 2: distribuido con auto scaling) | en curso |
+| Nube (AWS): arquitectura, diagrama y balanceo en la infraestructura | ✅ ([ADR-0030](docs/adr/0030-balanceo-en-la-infraestructura.md)) |
+| Nube (AWS): Terraform, imágenes publicadas, fase 1 (una EC2) y fase 2 (distribuido, dos motores tras un ALB) | ✅ |
 | Demo interactiva con QR: gateway, tarjeta por celular, bloqueo automático por el camino frío, dashboard de la demo | ✅ ([ADR-0029](docs/adr/0029-demo-interactiva-y-bloqueo-automatico.md)) |
-| Calibración por entorno: pool de workers contra el colapso por congestión, pausas del GC, comparación nativo / Compose / nube | planificado |
+| Campaña de medición: Compose en la notebook frente a AWS Fase 2 | ✅ ([resultados](#la-campaña-notebook-frente-a-aws)) |
+| Trabajo futuro: limitar la concurrencia del motor (contra el colapso), recalibrar los presupuestos por entorno, escalado automático de los motores | — |
 
 ## Referencias
 

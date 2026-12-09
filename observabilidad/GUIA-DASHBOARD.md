@@ -98,7 +98,7 @@ Los seis paneles que dicen si hay un problema:
   generador se atrasa, el atraso cuenta).
 - **Métrica:** `drts_loadgen_latencia_segundos` (bucket `le="0.2"` sobre el
   total).
-- **Cómo leerlo:** es **la** métrica de un sistema de tiempo real duro: una
+- **Cómo leerlo:** es **la** métrica de un sistema de tiempo real: una
   respuesta correcta que llega tarde es una falla. Verde ≥ 99%, amarillo ≥ 95%.
 - **Ojo:** es un promedio de la ventana. En una corrida con picos, el número
   que importa es el **del pico** (el loadgen lo imprime por franja horaria).
@@ -249,9 +249,9 @@ Los seis paneles que dicen si hay un problema:
 - **Qué es:** núcleos que usa cada proceso, y el total.
 - **Métrica:** `process_cpu_seconds_total` (rate).
 - **Cómo leerlo:** el total contra los hilos de la máquina dice si el CPU
-  está saturado. Dividido por las RPS da el **CPU por transacción** (medido
-  en la notebook de desarrollo: ~21ms de CPU por transacción en el motor,
-  casi todo del scoring simulado, `ITERACIONES_SCORING`). Eso fija la
+  está saturado. Dividido por las RPS da el **CPU por transacción** (en la
+  campaña de medición: ~17ms en la notebook y ~21ms en AWS, casi todo del
+  scoring simulado, `ITERACIONES_SCORING`). Eso fija la
   capacidad: núcleos disponibles / CPU por transacción.
 
 **Pausa máxima del garbage collector**
@@ -399,7 +399,7 @@ registran:
 
 | # | Métrica | De dónde sale | Por qué importa | Qué esperar en AWS |
 |---|---|---|---|---|
-| 1 | % a tiempo, global y **por franja** (el pico) | CSV del loadgen | el criterio de éxito de tiempo real duro | depende de la capacidad de la instancia |
+| 1 | % a tiempo, global y **por franja** (el pico) | CSV del loadgen | el criterio de éxito de tiempo real | depende de la capacidad de la instancia |
 | 2 | Latencia del cliente P50 / P99 / P99.9 / máx | CSV (no los buckets) | la distribución completa, no un número | sube por la red |
 | 3 | **Quiebre**: RPS donde el % a tiempo baja de 99%, y dónde se recupera | CSV en ventanas de 5s (escalera o perfil) | la capacidad real del entorno | otro valor: otros CPU |
 | 4 | Goodput en el pico | panel "Carga ofrecida vs goodput" o CSV | cuánto rinde cuando se pasa del límite | — |

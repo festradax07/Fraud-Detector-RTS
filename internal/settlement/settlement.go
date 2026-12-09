@@ -150,7 +150,7 @@ func (s *Servidor) CommitTransaction(ctx context.Context, req *pb.SettlementRequ
 	var latencia time.Duration
 	if req.EmissionTimestampNs > 0 {
 		latencia = inicio.Sub(time.Unix(0, req.EmissionTimestampNs))
-		// Tiempo real duro: una respuesta correcta que llega tarde es una
+		// Tiempo real (firm): una respuesta correcta que llega tarde es una
 		// falla. Si ya se pasó el deadline global, NO se compromete nada.
 		if latencia > presupuesto.DeadlineGlobal {
 			estado = pb.TxStatus_STATUS_ABORTED_TIMEOUT
